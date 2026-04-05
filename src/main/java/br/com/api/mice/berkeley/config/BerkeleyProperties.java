@@ -11,7 +11,7 @@ import java.util.List;
 public class BerkeleyProperties {
 
     /** Se true, este nó age como coordenador (inicia a sincronização). */
-    private boolean isCoordinator = false;
+    private boolean coordinator = false;
 
     /** Intervalo de sincronização automática em milissegundos. 0 = desativado. */
     private long syncIntervalMs = 0;

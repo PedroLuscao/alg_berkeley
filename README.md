@@ -33,9 +33,10 @@ Cliente → Coordenador:  ACK
 
 - **Java 17**
 - **Spring Boot 4.0.3**
-- **Spring Data JPA** (H2 in-memory para log de sincronizações)
+- **PostgreSQL** (schema `berkeley` dentro do banco `api_mice_replicacao`)
+- **Spring Data JPA** (log histórico de sincronizações)
 - **Lombok**
-- **Comunicação:** Sockets TCP raw (java.net.Socket / ServerSocket)
+- **Comunicação:** Sockets TCP raw (`java.net.Socket` / `ServerSocket`)
 
 ---
 
@@ -68,22 +69,19 @@ src/main/java/br/com/api/mice/berkeley/
 
 ## Configuração
 
-Cada instância da aplicação representa **um nó** do sistema distribuído. Configure via `application.properties` ou variáveis de ambiente.
+Cada instância da aplicação representa **um nó** do sistema distribuído.
 
-### Variáveis de Ambiente / Propriedades
+### Variáveis de Ambiente
 
-| Propriedade | Env | Padrão | Descrição |
-|-------------|-----|--------|-----------|
-| `server.port` | `NODE_PORT` | `8081` | Porta HTTP |
-| `node.id` | `NODE_ID` | `1` | ID único do nó |
-| `node.host` | `NODE_HOST` | `localhost` | Host deste nó |
-| `node.tcp-porta` | `NODE_TCP_PORT` | `9091` | Porta TCP do servidor Berkeley |
-| `berkeley.is-coordinator` | `IS_COORDINATOR` | `true` | Se este nó é o coordenador |
-| `berkeley.simulated-offset-ms` | `SIMULATED_OFFSET` | `0` | Offset inicial simulado (ms) |
+| Env | Padrão | Descrição |
+|-----|--------|-----------|
+| `NODE_ID` | `1` | ID único do nó |
+| `NODE_PORT` | `8081` | Porta HTTP |
+| `NODE_TCP_PORT` | `9091` | Porta TCP do servidor Berkeley |
+| `IS_COORDINATOR` | `true` | Se este nó é o coordenador |
+| `SIMULATED_OFFSET` | `0` | Offset inicial simulado em ms (simula drift) |
 
-### Peers (apenas para o coordenador)
-
-Configure em `application.properties`:
+### Peers (configurados no `application.properties` do coordenador)
 
 ```properties
 berkeley.peers[0].id=2
@@ -97,101 +95,114 @@ berkeley.peers[1].tcp-porta=9093
 
 ---
 
-## Como Executar (3 instâncias simulando nós diferentes)
-
-### Pré-requisitos
-
-- Java 17+
-- Maven 3.9+
-
-### Build
-
-```bash
-mvn clean package -DskipTests
-```
-
-### Instância 1 — Coordenador (Nó 1)
-
-```bash
-java -jar target/alg-berkeley-0.0.1-SNAPSHOT.jar \
-  --NODE_ID=1 \
-  --NODE_PORT=8081 \
-  --NODE_TCP_PORT=9091 \
-  --IS_COORDINATOR=true \
-  --SIMULATED_OFFSET=0
-```
-
-### Instância 2 — Cliente (Nó 2, relógio adiantado 5 segundos)
-
-```bash
-java -jar target/alg-berkeley-0.0.1-SNAPSHOT.jar \
-  --NODE_ID=2 \
-  --NODE_PORT=8082 \
-  --NODE_TCP_PORT=9092 \
-  --IS_COORDINATOR=false \
-  --SIMULATED_OFFSET=5000
-```
-
-### Instância 3 — Cliente (Nó 3, relógio atrasado 3 segundos)
-
-```bash
-java -jar target/alg-berkeley-0.0.1-SNAPSHOT.jar \
-  --NODE_ID=3 \
-  --NODE_PORT=8083 \
-  --NODE_TCP_PORT=9093 \
-  --IS_COORDINATOR=false \
-  --SIMULATED_OFFSET=-3000
-```
-
----
-
 ## API REST
 
 | Método | Endpoint | Nó | Descrição |
 |--------|----------|----|-----------|
-| `GET` | `/api/berkeley/status` | Qualquer | Status do relógio e configuração do nó |
+| `GET` | `/api/berkeley/status` | Qualquer | Status do relógio e offset atual |
 | `POST` | `/api/berkeley/sync` | Coordenador | Dispara uma rodada de sincronização |
 | `POST` | `/api/berkeley/clock/offset` | Qualquer | Define offset manual (para testes) |
-| `GET` | `/api/berkeley/historico` | Coordenador | Histórico das últimas sincronizações |
-| `GET` | `/h2-console` | Qualquer | Console H2 (para inspecionar o banco) |
+| `GET` | `/api/berkeley/historico` | Coordenador | Últimas 10 sincronizações gravadas |
 
 ---
 
-## Testando
+## Como Executar e Testar
 
-Veja o guia completo de testes na seção **Como Testar** abaixo.
+### 1. Build
 
-### 1. Verificar status antes da sincronização
-
-```bash
-# Nó 1 (coordenador) - offset 0
-curl http://localhost:8081/api/berkeley/status
-
-# Nó 2 (cliente) - adiantado 5s
-curl http://localhost:8082/api/berkeley/status
-
-# Nó 3 (cliente) - atrasado 3s
-curl http://localhost:8083/api/berkeley/status
+```powershell
+cd alg_berkeley
+.\mvnw.cmd clean package -DskipTests
 ```
 
-### 2. Disparar sincronização
+---
 
-```bash
-curl -X POST http://localhost:8081/api/berkeley/sync
+### 2. Iniciar os 3 nós (3 terminais separados)
+
+**Terminal 1 — Nó 1 (Coordenador, relógio normal)**
+```powershell
+java -jar "target/alg-berkeley-0.0.1-SNAPSHOT.jar" --NODE_ID=1 --NODE_PORT=8081 --NODE_TCP_PORT=9091 --IS_COORDINATOR=true --SIMULATED_OFFSET=0
 ```
 
-**Resultado esperado:**
-- Nó 1 (offset 0): média aplicada ≈ +667ms
-- Nó 2 (offset +5000ms): ajuste = média − 5000 ≈ −4333ms
-- Nó 3 (offset −3000ms): ajuste = média − (−3000) ≈ +3667ms
-- Todos os nós ficam com offset próximo à média: (0 + 5000 + (−3000)) / 3 ≈ 667ms
-
-### 3. Verificar status depois
-
-```bash
-curl http://localhost:8081/api/berkeley/status
-curl http://localhost:8082/api/berkeley/status
-curl http://localhost:8083/api/berkeley/status
+**Terminal 2 — Nó 2 (Cliente, relógio adiantado 5 segundos)**
+```powershell
+java -jar "target/alg-berkeley-0.0.1-SNAPSHOT.jar" --NODE_ID=2 --NODE_PORT=8082 --NODE_TCP_PORT=9092 --IS_COORDINATOR=false --SIMULATED_OFFSET=5000
 ```
 
-Os três relógios devem estar aproximadamente iguais.
+**Terminal 3 — Nó 3 (Cliente, relógio atrasado 3 segundos)**
+```powershell
+java -jar "target/alg-berkeley-0.0.1-SNAPSHOT.jar" --NODE_ID=3 --NODE_PORT=8083 --NODE_TCP_PORT=9093 --IS_COORDINATOR=false --SIMULATED_OFFSET=-3000
+```
+
+---
+
+### 3. Verificar os relógios ANTES da sincronização
+
+```powershell
+Invoke-RestMethod http://localhost:8081/api/berkeley/status  # offsetAtualMs: 0
+Invoke-RestMethod http://localhost:8082/api/berkeley/status  # offsetAtualMs: 5000
+Invoke-RestMethod http://localhost:8083/api/berkeley/status  # offsetAtualMs: -3000
+```
+
+---
+
+### 4. Disparar a sincronização
+
+```powershell
+Invoke-RestMethod -Method POST -Uri "http://localhost:8081/api/berkeley/sync"
+```
+
+**Resultado esperado na resposta:**
+```json
+{
+  "mediaMs": 667,
+  "nosResponderam": 2,
+  "nosFalharam": 0,
+  "sucesso": true,
+  "nos": [
+    { "nodeId": 2, "diferencaMs": 5000, "ajusteMs": -4333, "sucesso": true },
+    { "nodeId": 3, "diferencaMs": -3000, "ajusteMs": 3667, "sucesso": true }
+  ]
+}
+```
+
+> **Cálculo:** (0 + 5000 + (−3000)) / 3 = **667ms** de média  
+> Nó 2: ajuste = 667 − 5000 = **−4333ms** (atrasa para chegar na média)  
+> Nó 3: ajuste = 667 − (−3000) = **+3667ms** (adianta para chegar na média)  
+> Coordenador: aplica **+667ms** no próprio relógio
+
+---
+
+### 5. Verificar os relógios DEPOIS da sincronização
+
+```powershell
+Invoke-RestMethod http://localhost:8081/api/berkeley/status  # offsetAtualMs: ~667
+Invoke-RestMethod http://localhost:8082/api/berkeley/status  # offsetAtualMs: ~667
+Invoke-RestMethod http://localhost:8083/api/berkeley/status  # offsetAtualMs: ~667
+```
+
+Os três `offsetAtualMs` devem ser iguais — prova de que o algoritmo funcionou.
+
+---
+
+### 6. Verificar o histórico no banco
+
+```powershell
+Invoke-RestMethod http://localhost:8081/api/berkeley/historico
+```
+
+Ou no DBeaver: banco `api_mice_replicacao` → schema `berkeley` → tabela `sync_log`.
+
+---
+
+### 7. Simular novo drift e sincronizar novamente
+
+```powershell
+# Atrasa o relógio do Nó 2 em 10 segundos
+Invoke-RestMethod -Method POST -Uri "http://localhost:8082/api/berkeley/clock/offset" `
+  -ContentType "application/json" `
+  -Body '{"offsetMs": -10000}'
+
+# Sincroniza novamente
+Invoke-RestMethod -Method POST -Uri "http://localhost:8081/api/berkeley/sync"
+```
