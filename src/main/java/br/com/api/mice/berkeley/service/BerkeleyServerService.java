@@ -20,18 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/**
- * Implementação do Algoritmo de Berkeley — lado do Coordenador.
- *
- * Todos os 5 passos ocorrem em sessões TCP mantidas abertas do início ao fim:
- *
- *   Passo 1: Coordenador → Cliente:  TIME_REQUEST:{tempoCoordenador}
- *   Passo 2: Cliente → Coordenador:  TIME_RESPONSE:{diferencaMs}
- *   Passo 3: Coordenador calcula a média de todas as diferenças (incluindo a sua = 0)
- *   Passo 4: Coordenador → Cliente:  TIME_ADJUST:{ajusteMs}   (mesma conexão)
- *            Cliente → Coordenador:  ACK
- *   Passo 5: Coordenador aplica a própria média em seu relógio
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -44,9 +32,6 @@ public class BerkeleyServerService {
 
     private static final int TCP_TIMEOUT_MS = 5000;
 
-    /**
-     * Sessão TCP ativa com um cliente durante a rodada de sincronização.
-     */
     private record ClienteSession(
             int nodeId,
             Socket socket,
@@ -55,12 +40,6 @@ public class BerkeleyServerService {
             long diferencaMs
     ) {}
 
-    /**
-     * Executa uma rodada completa do Algoritmo de Berkeley.
-     * Deve ser chamado apenas se este nó for o coordenador.
-     *
-     * @return resultado detalhado da sincronização
-     */
     public SyncResultDTO executarSincronizacao() {
         if (!berkeleyProps.isCoordinator()) {
             throw new IllegalStateException(
@@ -75,10 +54,6 @@ public class BerkeleyServerService {
         List<ClienteSession> sessions = new ArrayList<>();
         List<NodeSyncInfoDTO> resultados = new ArrayList<>();
 
-        // =================================================================
-        // PASSOS 1 e 2: Conectar a cada cliente, solicitar e coletar tempo
-        //   Mantemos as conexões abertas para enviar o ajuste na mesma sessão
-        // =================================================================
         for (BerkeleyProperties.PeerNode peer : berkeleyProps.getPeers()) {
             log.info("--- PASSO 1: Conectando ao Nó {} em {}:{} ---",
                     peer.getId(), peer.getHost(), peer.getTcpPorta());
@@ -89,12 +64,10 @@ public class BerkeleyServerService {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
                 PrintWriter writer = new PrintWriter(socket.getOutputStream(), true);
 
-                // Envia tempo atual do coordenador
                 long meuTempo = clockService.getCurrentTimeMs();
                 writer.println("TIME_REQUEST:" + meuTempo);
                 log.info("PASSO 1: TIME_REQUEST enviado para Nó {}: {}ms", peer.getId(), meuTempo);
 
-                // Aguarda a diferença de tempo reportada pelo cliente
                 String resposta = reader.readLine();
                 if (resposta == null || !resposta.startsWith("TIME_RESPONSE:")) {
                     log.warn("PASSO 2: Resposta inválida do Nó {}: {}", peer.getId(), resposta);
@@ -121,12 +94,8 @@ public class BerkeleyServerService {
             }
         }
 
-        // =================================================================
-        // PASSO 3: Calcular média das diferenças
-        //   A diferença do próprio coordenador é 0 (referência)
-        // =================================================================
         long somaDiferencas = sessions.stream().mapToLong(ClienteSession::diferencaMs).sum();
-        int totalNos = sessions.size() + 1; // +1 = o próprio coordenador
+        int totalNos = sessions.size() + 1;
         long mediaMs = totalNos > 0 ? somaDiferencas / totalNos : 0;
 
         log.info("--- PASSO 3: Média calculada ---");
@@ -134,11 +103,6 @@ public class BerkeleyServerService {
         sessions.forEach(s -> log.info("  Nó {}: diferença = {}ms", s.nodeId(), s.diferencaMs()));
         log.info("  Soma = {}ms | Total nós = {} | Média = {}ms", somaDiferencas, totalNos, mediaMs);
 
-        // =================================================================
-        // PASSO 4: Enviar ajuste para cada cliente na mesma sessão TCP
-        //   ajuste = média - diferencaCliente
-        //   (inversão da diferença: corrige o cliente para a média comum)
-        // =================================================================
         log.info("--- PASSO 4: Enviando ajustes ---");
         for (ClienteSession session : sessions) {
             long ajuste = mediaMs - session.diferencaMs();
@@ -170,15 +134,9 @@ public class BerkeleyServerService {
             }
         }
 
-        // =================================================================
-        // PASSO 5: Coordenador aplica a própria média em seu relógio
-        // =================================================================
         log.info("--- PASSO 5: Coordenador aplica ajuste próprio: {}ms ---", mediaMs);
         clockService.aplicarAjuste(mediaMs);
 
-        // =================================================================
-        // Persistir log
-        // =================================================================
         long nosComSucesso = resultados.stream().filter(NodeSyncInfoDTO::isSucesso).count();
         int nosFalharam = resultados.size() - (int) nosComSucesso;
 

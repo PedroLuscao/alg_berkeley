@@ -16,15 +16,6 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 
-/**
- * Servidor TCP que cada nó (cliente) executa para receber mensagens do coordenador.
- *
- * Protocolo (linha a linha via TCP):
- *   Coordenador → Cliente:  TIME_REQUEST:{tempoCoordernador}
- *   Cliente → Coordenador:  TIME_RESPONSE:{diferencaMs}   (tempoCliente - tempoCoordenador)
- *   Coordenador → Cliente:  TIME_ADJUST:{ajusteMs}
- *   Cliente → Coordenador:  ACK
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -74,16 +65,6 @@ public class BerkeleyTcpServer {
         }
     }
 
-    /**
-     * Trata uma conexão do coordenador executando o protocolo Berkeley (lado cliente):
-     *
-     * 1. Lê TIME_REQUEST:{tempoCoordenador}
-     * 2. Calcula diferença: diff = meuTempo - tempoCoordenador
-     * 3. Responde TIME_RESPONSE:{diff}
-     * 4. Lê TIME_ADJUST:{ajusteMs}
-     * 5. Aplica ajuste ao relógio local
-     * 6. Responde ACK
-     */
     private void handleConnection(Socket socket) {
         String coordenadorAddr = socket.getInetAddress().getHostAddress() + ":" + socket.getPort();
         log.info("Conexão recebida do coordenador: {}", coordenadorAddr);

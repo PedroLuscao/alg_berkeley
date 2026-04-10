@@ -8,9 +8,6 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
-/**
- * Registro histórico de cada rodada de sincronização executada por este nó.
- */
 @Data
 @Builder
 @NoArgsConstructor

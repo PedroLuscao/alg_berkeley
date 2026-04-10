@@ -26,10 +26,6 @@ public class BerkeleyController {
     private final BerkeleyServerService serverService;
     private final SyncLogRepository syncLogRepository;
 
-    /**
-     * Retorna o status atual do relógio e configuração deste nó.
-     * Útil para verificar o offset antes e depois da sincronização.
-     */
     @GetMapping("/status")
     public ResponseEntity<NodeStatusDTO> status() {
         long tempoAtual = clockService.getCurrentTimeMs();
@@ -45,27 +41,18 @@ public class BerkeleyController {
                 .build());
     }
 
-    /**
-     * Dispara uma rodada de sincronização do Algoritmo de Berkeley.
-     * Apenas o nó coordenador pode executar este endpoint.
-     */
     @PostMapping("/sync")
     public ResponseEntity<?> sincronizar() {
         if (!berkeleyProps.isCoordinator()) {
             return ResponseEntity.badRequest().body(Map.of(
                     "erro", "Este nó não é o coordenador.",
-                    "nodeId", nodeProps.getId(),
-                    "dica", "Chame POST /api/berkeley/sync no nó coordenador."
+                    "nodeId", nodeProps.getId()
             ));
         }
         SyncResultDTO resultado = serverService.executarSincronizacao();
         return ResponseEntity.ok(resultado);
     }
 
-    /**
-     * Permite definir um offset manual no relógio (para simular drift em testes).
-     * Exemplo: POST /api/berkeley/clock/offset com body {"offsetMs": 5000}
-     */
     @PostMapping("/clock/offset")
     public ResponseEntity<NodeStatusDTO> definirOffset(@RequestBody Map<String, Long> body) {
         long novoOffset = body.getOrDefault("offsetMs", 0L);
@@ -79,9 +66,6 @@ public class BerkeleyController {
                 .build());
     }
 
-    /**
-     * Retorna o histórico das últimas sincronizações executadas por este nó.
-     */
     @GetMapping("/historico")
     public ResponseEntity<List<SyncLogEntity>> historico() {
         return ResponseEntity.ok(syncLogRepository.findTop10ByOrderByExecutadoEmDesc());

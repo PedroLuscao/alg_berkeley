@@ -10,16 +10,12 @@ import java.util.List;
 @ConfigurationProperties(prefix = "berkeley")
 public class BerkeleyProperties {
 
-    /** Se true, este nó age como coordenador (inicia a sincronização). */
     private boolean coordinator = false;
 
-    /** Intervalo de sincronização automática em milissegundos. 0 = desativado. */
     private long syncIntervalMs = 0;
 
-    /** Offset simulado inicial em ms para fins de teste (simula relógio adiantado/atrasado). */
     private long simulatedOffsetMs = 0;
 
-    /** Lista de nós clientes conhecidos pelo coordenador. */
     private List<PeerNode> peers = new ArrayList<>();
 
     @Data
